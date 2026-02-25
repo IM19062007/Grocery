@@ -1,0 +1,138 @@
+{% extends "base.html" %}
+
+{% block title %}Home - Grocery Manager{% endblock %}
+
+{% block content %}
+<!-- Stats Overview -->
+<div class="stats-grid">
+    <div class="stat-card">
+        <h3>{{ stats.total_items }}</h3>
+        <p>Total Items</p>
+    </div>
+    <div class="stat-card">
+        <h3>${{ "%.2f"|format(stats.total_value) }}</h3>
+        <p>Total Value</p>
+    </div>
+    <div class="stat-card">
+        <h3>{{ stats.low_stock_items|length }}</h3>
+        <p>Low Stock</p>
+    </div>
+    <div class="stat-card">
+        <h3>{{ stats.expiring_soon|length }}</h3>
+        <p>Expiring Soon</p>
+    </div>
+</div>
+
+<!-- Quick Actions -->
+<div class="card">
+    <h2>⚡ Quick Actions</h2>
+    <div class="suggestions">
+        {% for suggestion in suggestions %}
+        <button class="suggestion-chip" onclick="quickAction('{{ suggestion }}')">{{ suggestion }}</button>
+        {% endfor %}
+    </div>
+    
+    <form id="quick-add-form" style="margin-top: 20px;">
+        <div style="display: flex; gap: 10px;">
+            <input type="text" id="quick-input" placeholder="Try: 'Add 2 kg rice' or 'Buy 6 eggs'..." 
+                   style="flex: 1; padding: 15px; border: 2px solid #e0e0e0; border-radius: 10px; font-size: 1rem;">
+            <button type="submit" class="btn">Add Item</button>
+        </div>
+    </form>
+    <div id="quick-result" style="margin-top: 15px;"></div>
+</div>
+
+<!-- Recent Items -->
+<div class="card">
+    <h2>📦 Recent Items</h2>
+    <div id="recent-items" class="grid">
+        <p class="empty-state">Loading...</p>
+    </div>
+</div>
+
+<!-- Low Stock Alert -->
+{% if stats.low_stock_items %}
+<div class="alert alert-warning">
+    <strong>⚠️ Low Stock Alert:</strong> You have {{ stats.low_stock_items|length }} item(s) running low. 
+    <a href="/inventory" style="color: #856404; text-decoration: underline;">View Inventory</a>
+</div>
+{% endif %}
+
+<!-- Expiring Soon Alert -->
+{% if stats.expiring_soon %}
+<div class="alert alert-danger">
+    <strong>⏰ Expiring Soon:</strong> {{ stats.expiring_soon|length }} item(s) will expire within 7 days.
+    <a href="/inventory" style="color: #721c24; text-decoration: underline;">View Details</a>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    // Load recent items on page load
+    document.addEventListener('DOMContentLoaded', function() {
+        loadRecentItems();
+    });
+
+    function loadRecentItems() {
+        fetch('/api/items?limit=6')
+            .then(response => response.json())
+            .then(items => {
+                const container = document.getElementById('recent-items');
+                if (items.length === 0) {
+                    container.innerHTML = `
+                        <div class="empty-state">
+                            <h3>No items yet</h3>
+                            <p>Start by adding some grocery items!</p>
+                        </div>
+                    `;
+                    return;
+                }
+                
+                container.innerHTML = items.slice(0, 6).map(item => `
+                    <div class="item-card">
+                        <span class="category-badge category-${item.category}">${item.category}</span>
+                        <h4>${item.name}</h4>
+                        <p class="meta">${item.quantity} ${item.unit}</p>
+                        ${item.price ? `<p class="meta">$${item.price}</p>` : ''}
+                    </div>
+                `).join('');
+            })
+            .catch(error => {
+                console.error('Error loading items:', error);
+            });
+    }
+
+    // Quick add form
+    document.getElementById('quick-add-form').addEventListener('submit', function(e) {
+        e.preventDefault();
+        const input = document.getElementById('quick-input');
+        const resultDiv = document.getElementById('quick-result');
+        
+        fetch('/api/chat/simple', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/x-www-form-urlencoded',
+            },
+            body: `message=${encodeURIComponent(input.value)}`
+        })
+        .then(response => response.json())
+        .then(data => {
+            resultDiv.innerHTML = `<div class="alert alert-success">${data.response}</div>`;
+            input.value = '';
+            loadRecentItems();
+            setTimeout(() => {
+                resultDiv.innerHTML = '';
+            }, 5000);
+        })
+        .catch(error => {
+            resultDiv.innerHTML = `<div class="alert alert-danger">Error: ${error.message}</div>`;
+        });
+    });
+
+    function quickAction(suggestion) {
+        document.getElementById('quick-input').value = suggestion;
+        document.getElementById('quick-add-form').dispatchEvent(new Event('submit'));
+    }
+</script>
+{% endblock %}
